@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # FastAPI Application Service - Production Configuration
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: fastapi-word-learning-app-prod
+    ports:
+      - "8000:8000"
+    environment:
+      # Database configuration - use external database in production
+      - POSTGRES_SERVER=${POSTGRES_SERVER:-db}
+      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
+      - POSTGRES_DB=${POSTGRES_DB:-word_learning_db}
+      - POSTGRES_USER=${POSTGRES_USER:-worduser}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      
+      # Application configuration - production settings
+      - DEBUG=false
+      - LOG_LEVEL=${LOG_LEVEL:-WARNING}
+      - ENVIRONMENT=production
+      
+      # Server configuration
+      - HOST=0.0.0.0
+      - PORT=8000
+      
+      # API configuration
+      - API_V1_PREFIX=/api/v1
+      - PROJECT_NAME=单词学习API
+      - VERSION=1.0.0
+      
+      # Security configuration
+      - SECRET_KEY=${SECRET_KEY}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Only mount logs directory in production
+      - ./logs:/app/logs
+    networks:
+      - word-learning-network
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  # PostgreSQL Database Service - Production Configuration
+  db:
+    image: postgres:15-alpine
+    container_name: fastapi-word-learning-db-prod
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-word_learning_db}
+      - POSTGRES_USER=${POSTGRES_USER:-worduser}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    ports:
+      - "5432:5432"
+    volumes:
+      # Persistent database storage
+      - postgres_data_prod:/var/lib/postgresql/data
+      # Mount initialization scripts
+      - ./database_setup.sql:/docker-entrypoint-initdb.d/01-setup.sql:ro
+    networks:
+      - word-learning-network
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-worduser} -d ${POSTGRES_DB:-word_learning_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+# Named volumes for persistent data
+volumes:
+  postgres_data_prod:
+    driver: local
+    name: word_learning_postgres_data_prod
+
+# Custom network for service communication
+networks:
+  word-learning-network:
+    driver: bridge
+    name: word-learning-network-prod
